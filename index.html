@@ -1,0 +1,331 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Weather App - Bengaluru</title>
+  <style>
+    /* Reset default margins and use a nice font */
+    * {
+      margin: 0;
+      padding: 0;
+      box-sizing: border-box;
+    }
+
+    /* Full-page gradient background and centered content */
+    /* Smooth transition when gradient changes with temperature */
+    body {
+      font-family: 'Segoe UI', system-ui, sans-serif;
+      min-height: 100vh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 1rem;
+      /* Default before we know temperature; transition for smooth gradient change */
+      background: linear-gradient(135deg, #1e3a5f 0%, #2d5a87 50%, #4a7ba7 100%);
+      transition: background 1.2s ease;
+    }
+
+    /* Below 20°C: cool blue gradient */
+    body.bg-cool {
+      background: linear-gradient(135deg, #1e3a5f 0%, #2d5a87 50%, #4a7ba7 100%);
+    }
+
+    /* 20–30°C: pleasant green/teal gradient */
+    body.bg-pleasant {
+      background: linear-gradient(135deg, #0d4f4f 0%, #1a7a6b 50%, #2d9d8a 100%);
+    }
+
+    /* Above 30°C: warm orange/yellow gradient */
+    body.bg-warm {
+      background: linear-gradient(135deg, #8b4513 0%, #d4a02b 50%, #e8c547 100%);
+    }
+
+    /* Main card container */
+    .weather-card {
+      background: rgba(255, 255, 255, 0.95);
+      border-radius: 1.25rem;
+      box-shadow: 0 20px 60px rgba(0, 0, 0, 0.3);
+      padding: 2rem 2.5rem;
+      max-width: 360px;
+      width: 100%;
+      text-align: center;
+      /* Subtle border for polish */
+      border: 1px solid rgba(255, 255, 255, 0.3);
+    }
+
+    /* City name at the top */
+    .city-name {
+      font-size: 1.75rem;
+      font-weight: 700;
+      color: #1e3a5f;
+      margin-bottom: 0.5rem;
+    }
+
+    /* Large emoji for current weather */
+    .weather-emoji {
+      font-size: 4rem;
+      margin: 1rem 0;
+      line-height: 1;
+    }
+
+    /* Big, readable temperature */
+    .temperature {
+      font-size: 3.5rem;
+      font-weight: 700;
+      color: #2d5a87;
+      margin-bottom: 0.25rem;
+    }
+
+    /* Unit label */
+    .unit {
+      font-size: 1.5rem;
+      font-weight: 500;
+      color: #4a7ba7;
+    }
+
+    /* Weather description text */
+    .weather-desc {
+      font-size: 1.1rem;
+      color: #555;
+      margin-top: 0.75rem;
+    }
+
+    /* Loading state styling */
+    .loading {
+      color: #2d5a87;
+      font-size: 1.25rem;
+      padding: 2rem 0;
+    }
+
+    /* Error message styling */
+    .error-msg {
+      color: #c0392b;
+      font-size: 1rem;
+      padding: 1rem 0;
+      line-height: 1.5;
+    }
+
+    /* Refresh button */
+    .refresh-btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 0.5rem;
+      margin-top: 1.5rem;
+      padding: 0.65rem 1.25rem;
+      font-size: 1rem;
+      font-weight: 600;
+      color: #1e3a5f;
+      background: rgba(255, 255, 255, 0.9);
+      border: 2px solid rgba(30, 58, 95, 0.3);
+      border-radius: 0.75rem;
+      cursor: pointer;
+      transition: transform 0.2s, box-shadow 0.2s;
+    }
+    .refresh-btn:hover:not(:disabled) {
+      transform: translateY(-1px);
+      box-shadow: 0 4px 12px rgba(0, 0, 0, 0.15);
+    }
+    .refresh-btn:disabled {
+      cursor: not-allowed;
+      opacity: 0.85;
+    }
+
+    /* Inline spinner shown on button while fetching */
+    .refresh-btn .spinner {
+      width: 1rem;
+      height: 1rem;
+      border: 2px solid rgba(30, 58, 95, 0.25);
+      border-top-color: #1e3a5f;
+      border-radius: 50%;
+      animation: spin 0.7s linear infinite;
+    }
+    @keyframes spin {
+      to { transform: rotate(360deg); }
+    }
+
+    /* Responsive: smaller text on small screens */
+    @media (max-width: 400px) {
+      .weather-card {
+        padding: 1.5rem;
+      }
+      .temperature {
+        font-size: 2.75rem;
+      }
+      .weather-emoji {
+        font-size: 3rem;
+      }
+    }
+  </style>
+</head>
+<body>
+  <div class="weather-card">
+    <!-- This div will show either loading, error, or weather content -->
+    <div id="weather-content">
+      <p class="loading">Loading...</p>
+    </div>
+    <!-- Re-fetches weather when clicked; shows spinner while loading -->
+    <button type="button" class="refresh-btn" id="refresh-btn" aria-label="Refresh weather">
+      Refresh Weather
+    </button>
+  </div>
+
+  <script>
+    // ========== CONFIGURATION ==========
+    // Bengaluru coordinates (latitude, longitude)
+    const LAT = 12.9716;
+    const LON = 77.5946;
+    const CITY_NAME = 'Bengaluru';
+
+    // Open-Meteo API URL with current_weather only (no API key needed)
+    const API_URL = `https://api.open-meteo.com/v1/forecast?latitude=${LAT}&longitude=${LON}&current_weather=true`;
+
+    /**
+     * Maps Open-Meteo weathercode (WMO codes) to emoji and description.
+     * Open-Meteo returns a single number; we use it to show the right emoji and text.
+     * @param {number} code - The weathercode from API (e.g. 0 = clear, 3 = cloudy)
+     * @returns {{ emoji: string, description: string }}
+     */
+    function getWeatherFromCode(code) {
+      // Clear sky
+      if (code === 0) return { emoji: '☀️', description: 'Clear sky' };
+      if (code === 1) return { emoji: '☀️', description: 'Mainly clear' };
+
+      // Partly cloudy
+      if (code === 2) return { emoji: '⛅', description: 'Partly cloudy' };
+
+      // Cloudy / overcast / fog
+      if (code === 3) return { emoji: '☁️', description: 'Cloudy' };
+      if (code === 45 || code === 48) return { emoji: '☁️', description: 'Foggy' };
+
+      // Drizzle and rain (all treated as "rainy" for emoji)
+      if (code >= 51 && code <= 57) return { emoji: '🌧️', description: 'Drizzle' };
+      if (code >= 61 && code <= 67) return { emoji: '🌧️', description: 'Rainy' };
+      if (code >= 80 && code <= 82) return { emoji: '🌧️', description: 'Rain showers' };
+
+      // Snow (use cloud/snow style if you prefer ❄️; here we use cloudy as fallback)
+      if (code >= 71 && code <= 77) return { emoji: '☁️', description: 'Snow' };
+      if (code >= 85 && code <= 86) return { emoji: '☁️', description: 'Snow showers' };
+
+      // Thunderstorm
+      if (code >= 95 && code <= 99) return { emoji: '⛈️', description: 'Thunderstorm' };
+
+      // Fallback for any unknown code
+      return { emoji: '🌤️', description: 'Unknown conditions' };
+    }
+
+    /**
+     * Sets the body background gradient class based on current temperature.
+     * Uses CSS transition for a smooth color change.
+     * @param {number} temp - Temperature in Celsius (can be null/undefined on error)
+     */
+    function setBackgroundByTemp(temp) {
+      if (temp == null || temp === undefined) {
+        document.body.className = 'bg-cool';
+        return;
+      }
+      if (temp < 20) {
+        document.body.className = 'bg-cool';
+      } else if (temp <= 30) {
+        document.body.className = 'bg-pleasant';
+      } else {
+        document.body.className = 'bg-warm';
+      }
+    }
+
+    /**
+     * Puts the refresh button into "loading" state (spinner, disabled).
+     */
+    function setRefreshButtonLoading(loading) {
+      const btn = document.getElementById('refresh-btn');
+      if (!btn) return;
+      if (loading) {
+        btn.disabled = true;
+        btn.classList.add('loading');
+        btn.innerHTML = '<span class="spinner" aria-hidden="true"></span> Loading...';
+      } else {
+        btn.disabled = false;
+        btn.classList.remove('loading');
+        btn.innerHTML = 'Refresh Weather';
+      }
+    }
+
+    /**
+     * Updates the page to show the current weather (city, temp, emoji, description).
+     * @param {object} data - Parsed API response
+     */
+    function showWeather(data) {
+      const current = data.current_weather;
+      if (!current) {
+        showError('No weather data in response.');
+        return;
+      }
+
+      const temp = current.temperature;        // Already in Celsius from API
+      const weathercode = current.weathercode; // Number like 0, 1, 2, 3, 61, 95...
+      const { emoji, description } = getWeatherFromCode(weathercode);
+
+      // Update gradient based on temperature (smooth transition via CSS)
+      setBackgroundByTemp(temp);
+
+      const content = document.getElementById('weather-content');
+      content.innerHTML = `
+        <p class="city-name">${CITY_NAME}</p>
+        <div class="weather-emoji">${emoji}</div>
+        <p class="temperature">${Math.round(temp)}<span class="unit">°C</span></p>
+        <p class="weather-desc">${description}</p>
+      `;
+    }
+
+    /**
+     * Shows a friendly error message inside the card.
+     * @param {string} message - Error message to display
+     */
+    function showError(message) {
+      const content = document.getElementById('weather-content');
+      content.innerHTML = `<p class="error-msg">${message}</p>`;
+    }
+
+    /**
+     * Fetches weather from Open-Meteo and updates the UI.
+     * @param {boolean} isRefresh - If true, keep current content and only show spinner on button; else show "Loading..." in card.
+     */
+    async function fetchWeather(isRefresh) {
+      const content = document.getElementById('weather-content');
+
+      // Show loading spinner on the button for the whole fetch
+      setRefreshButtonLoading(true);
+
+      if (!isRefresh) {
+        content.innerHTML = '<p class="loading">Loading...</p>';
+      }
+
+      try {
+        const response = await fetch(API_URL);
+
+        if (!response.ok) {
+          throw new Error(`Request failed: ${response.status}`);
+        }
+
+        const data = await response.json();
+        showWeather(data);
+      } catch (err) {
+        const friendlyMessage = 'Could not load weather. Please check your connection and try again.';
+        showError(friendlyMessage);
+        setBackgroundByTemp(null);
+      } finally {
+        setRefreshButtonLoading(false);
+      }
+    }
+
+    // Run the fetch as soon as the page loads
+    fetchWeather(false);
+
+    // When "Refresh Weather" is clicked, re-fetch and show spinner on button
+    document.getElementById('refresh-btn').addEventListener('click', function () {
+      fetchWeather(true);
+    });
+  </script>
+</body>
+</html>
